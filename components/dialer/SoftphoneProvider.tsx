@@ -82,6 +82,7 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
 
   const clientRef = useRef<SignalWire | null>(null);
   const swmlAddressRef = useRef<string | null>(null);
+  const audioCodecsRef = useRef<string[] | null>(null);
   const activeSwCallRef = useRef<Call | null>(null);
   const callSubsRef = useRef<Array<{ unsubscribe: () => void }>>([]);
   const clientSubsRef = useRef<Array<{ unsubscribe: () => void }>>([]);
@@ -162,6 +163,7 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
     const data = await res.json();
     if (!res.ok) throw new Error(data.error ?? 'Could not get SignalWire calling session');
     swmlAddressRef.current = data.swmlAddress;
+    audioCodecsRef.current = Array.isArray(data.preferredAudioCodecs) ? data.preferredAudioCodecs : null;
     return {
       token: data.token as string,
       ...(data.refreshToken ? { refresh_token: data.refreshToken as string } : {}),
@@ -334,6 +336,7 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
         const swCall = await client.dial(swmlAddress, {
           audio: true,
           video: false,
+          ...(audioCodecsRef.current ? { preferredAudioCodecs: audioCodecsRef.current } : {}),
           userVariables: {
             call_log_id: logId,
             candidate_id: candidate.id,

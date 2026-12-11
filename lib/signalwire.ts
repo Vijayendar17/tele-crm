@@ -272,3 +272,67 @@ export function mapSignalWireCallStatus(rawState: string | undefined, answered: 
       return 'no-answer';
   }
 }
+
+// ─── Account health (admin banner) ─────────────────────────────────────────
+
+export type SignalWireHealth =
+  | { ok: true }
+  | { ok: false; code: string; message: string };
+
+let healthCache: { at: number; value: SignalWireHealth } | null = null;
+const HEALTH_TTL_MS = 60_000;
+
+/**
+ * Checks whether SignalWire will issue calling tokens (e.g. not out of balance).
+ * SignalWire exposes no balance endpoint to project credentials, so this makes the
+ * same token request reps make, for a fixed health-check subscriber. Cached 60s.
+ */
+export async function getSignalWireHealth(): Promise<SignalWireHealth> {
+  if (healthCache && Date.now() - healthCache.at < HEALTH_TTL_MS) return healthCache.value;
+
+  let value: SignalWireHealth;
+  try {
+    const cfg = getSignalWireConfig();
+    const res = await fetch(`https://${cfg.space}/api/fabric/subscribers/tokens`, {
+      method: 'POST',
+      headers: {
+        Authorization: basicAuthHeader(cfg.projectId, cfg.apiToken),
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ reference: 'telecrm_healthcheck' }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(4000),
+    });
+    if (res.ok) {
+      value = { ok: true };
+    } else {
+      const body = (await res.json().catch(() => null)) as
+        | { errors?: Array<{ code?: string; message?: string }> }
+        | null;
+      const err = body?.errors?.[0];
+      const code = err?.code ?? `http_${res.status}`;
+      value = {
+        ok: false,
+        code,
+        message:
+          code === 'insufficient_balance'
+            ? 'SignalWire account has insufficient balance. Reps cannot make calls until funds are added in the SignalWire dashboard (Billing).'
+            : res.status === 401
+              ? 'SignalWire rejected the project credentials (401). Check SIGNALWIRE_PROJECT_ID and SIGNALWIRE_API_TOKEN.'
+              : `SignalWire is refusing calling sessions (${res.status}${err?.message ? `: ${err.message}` : ''}). Reps cannot make calls.`,
+      };
+    }
+  } catch (e) {
+    value = {
+      ok: false,
+      code: 'unreachable',
+      message:
+        e instanceof Error && e.message.includes('not fully configured')
+          ? 'SignalWire is not configured. Reps cannot make calls.'
+          : 'Could not reach SignalWire to check calling status.',
+    };
+  }
+  healthCache = { at: Date.now(), value };
+  return value;
+}
