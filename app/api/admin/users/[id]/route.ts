@@ -7,7 +7,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /**
- * PATCH /api/admin/users/:id  { full_name?, is_active?, password? }
+ * PATCH /api/admin/users/:id  { full_name?, email?, is_active?, password? }
  * Deactivation also bans the auth user so existing sessions can't refresh.
  */
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -32,11 +32,24 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     profileUpdate.full_name = body.full_name.trim().slice(0, 120);
     authUpdate.user_metadata = { full_name: profileUpdate.full_name };
   }
+  if (typeof body.email === 'string' && body.email.trim()) {
+    const email = body.email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      return jsonError('Invalid email address');
+    }
+    const { data: taken } = await admin.from('profiles').select('id').eq('email', email).neq('id', id).maybeSingle();
+    if (taken) return jsonError('Another account already uses this email');
+    profileUpdate.email = email;
+    authUpdate.email = email;
+    authUpdate.email_confirm = true; // admin-set: no confirmation mail needed
+  }
   if (typeof body.is_active === 'boolean') {
     profileUpdate.is_active = body.is_active;
     authUpdate.ban_duration = body.is_active ? 'none' : '876000h';
   }
   if (typeof body.password === 'string') {
+    // Stored lowercase without spaces: the login page normalizes the same way.
+    body.password = body.password.replace(/\s+/g, '').toLowerCase();
     if (body.password.length < 8) return jsonError('Password must be at least 8 characters');
     authUpdate.password = body.password;
   }

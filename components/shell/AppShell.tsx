@@ -11,6 +11,7 @@ import {
   AudioLines,
   Wallet,
   PhoneCall,
+  PhoneIncoming,
   LogOut,
   Menu,
   X,
@@ -28,6 +29,7 @@ const NAV = {
     { href: '/admin/upload', label: 'Bulk Upload', icon: Upload },
     { href: '/admin/reps', label: 'Sales Reps', icon: Users },
     { href: '/admin/recordings', label: 'Call Audit', icon: AudioLines },
+    { href: '/admin/incoming', label: 'Incoming', icon: PhoneIncoming },
     { href: '/admin/money-tracker', label: 'Money Tracker', icon: Wallet },
   ],
   sales: [

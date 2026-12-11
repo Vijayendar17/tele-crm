@@ -23,6 +23,13 @@ export async function POST() {
 
   try {
     const result = await createSignalWireSubscriberToken({ id: auth.user.id });
+    // Phone-quality audio (PCMU) for reps listed in SIGNALWIRE_PCMU_REPS
+    // (comma-separated rep IDs, or "all"). Everyone else keeps the default (OPUS).
+    const pcmuList = (process.env.SIGNALWIRE_PCMU_REPS ?? '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const usePcmu = pcmuList.includes('all') || pcmuList.includes(auth.user.id.toLowerCase());
     return NextResponse.json(
       {
         token: result.token,
@@ -31,6 +38,7 @@ export async function POST() {
         fromNumber: result.fromNumber,
         subscriberId: result.subscriberId,
         userId: auth.user.id,
+        preferredAudioCodecs: usePcmu ? ['PCMU', 'PCMA'] : null,
       },
       { headers: { 'Cache-Control': 'no-store' } },
     );

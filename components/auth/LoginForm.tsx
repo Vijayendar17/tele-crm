@@ -21,8 +21,18 @@ export function LoginForm() {
     e.preventDefault();
     setLoading(true);
     setError(null);
+    // Strip every space (leading, trailing and inside) from both fields, e.g. from copy-paste.
+    const cleanEmail = email.replace(/\s+/g, '').toLowerCase();
+    const cleanPassword = password.replace(/\s+/g, '');
+    setEmail(cleanEmail);
+    setPassword(cleanPassword);
+    if (!/^[^@]+@[^@]+\.[^@]+$/.test(cleanEmail) || !cleanPassword) {
+      setError(!cleanPassword && cleanEmail ? 'Enter your password.' : 'Enter a valid email address.');
+      setLoading(false);
+      return;
+    }
     const supabase = createClient();
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    const { error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password: cleanPassword });
     if (error) {
       setError(error.message === 'Invalid login credentials' ? 'Incorrect email or password.' : error.message);
       setLoading(false);
@@ -35,7 +45,8 @@ export function LoginForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="glass space-y-4 p-6">
+    // noValidate: the browser's email check would block submit before spaces are stripped
+    <form onSubmit={onSubmit} noValidate className="glass space-y-4 p-6">
       <div>
         <label htmlFor="email" className="label">
           Email

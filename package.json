@@ -9,6 +9,7 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "create-admin": "node scripts/create-admin.mjs",
+    "set-password": "node scripts/set-password.mjs",
     "setup-signalwire": "node scripts/setup-signalwire.mjs"
   },
   "dependencies": {
