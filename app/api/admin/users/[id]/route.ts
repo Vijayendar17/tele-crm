@@ -48,8 +48,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     authUpdate.ban_duration = body.is_active ? 'none' : '876000h';
   }
   if (typeof body.password === 'string') {
-    // Stored lowercase without spaces: the login page normalizes the same way.
-    body.password = body.password.replace(/\s+/g, '').toLowerCase();
+    // Stored without spaces (case kept): the login page normalizes the same way.
+    body.password = body.password.replace(/\s+/g, '');
     if (body.password.length < 8) return jsonError('Password must be at least 8 characters');
     authUpdate.password = body.password;
   }

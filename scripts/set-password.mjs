@@ -62,9 +62,9 @@ if (!profile) {
   process.exit(1);
 }
 
-const password = (await askHidden(`New password for ${profile.email} (${profile.role}): `)).replace(/\s+/g, '').toLowerCase();
-// Stored lowercase without spaces: the login page normalizes the same way.
-const confirm = (await askHidden('Repeat password: ')).replace(/\s+/g, '').toLowerCase();
+const password = (await askHidden(`New password for ${profile.email} (${profile.role}): `)).replace(/\s+/g, '');
+// Stored without spaces (case kept): the login page normalizes the same way.
+const confirm = (await askHidden('Repeat password: ')).replace(/\s+/g, '');
 if (password !== confirm) {
   console.error('Passwords do not match. Nothing changed.');
   process.exit(1);
