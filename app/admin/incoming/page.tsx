@@ -5,6 +5,7 @@ import { formatUSPhone } from '@/lib/phone';
 import { formatDateTime, formatDuration, relativeTime } from '@/lib/utils';
 import { Card, CardHeader, EmptyState, PageHeader } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { NotifyRepButton } from '@/components/admin/NotifyRepButton';
 
 export const metadata = { title: 'Incoming Calls' };
 export const dynamic = 'force-dynamic';
@@ -24,6 +25,7 @@ interface IncomingCall {
   forwarded_to: string | null;
   status: string;
   duration_seconds: number | null;
+  rep_notified_at: string | null;
   created_at: string;
 }
 
@@ -38,7 +40,7 @@ export default async function IncomingPage() {
 
   const { data, error } = await supabase
     .from('incoming_calls')
-    .select('id, from_number, forwarded_to, status, duration_seconds, created_at')
+    .select('id, from_number, forwarded_to, status, duration_seconds, rep_notified_at, created_at')
     .order('created_at', { ascending: false })
     .limit(200);
   const calls = (data ?? []) as IncomingCall[];
@@ -62,7 +64,7 @@ export default async function IncomingPage() {
     <>
       <PageHeader
         title="Incoming Calls"
-        description="Calls received on your SignalWire number. Callers are matched to leads by phone number."
+        description="Calls received on your Twilio number. Callers are matched to leads by phone number; the lead's rep is emailed automatically when a call is missed."
       />
       <Card className="overflow-hidden">
         <CardHeader
@@ -77,11 +79,11 @@ export default async function IncomingPage() {
           <EmptyState
             icon={<PhoneIncoming className="h-5 w-5" />}
             title="No incoming calls yet"
-            description="Calls to your SignalWire number will appear here."
+            description="Calls to your Twilio number will appear here."
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px]">
+            <table className="w-full min-w-[860px]">
               <thead>
                 <tr className="border-b hairline">
                   <th className="table-head">Caller</th>
@@ -90,6 +92,7 @@ export default async function IncomingPage() {
                   <th className="table-head text-right">Duration</th>
                   <th className="table-head">Forwarded to</th>
                   <th className="table-head text-right">Received</th>
+                  <th className="table-head text-right">Rep</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.04]">
@@ -115,6 +118,20 @@ export default async function IncomingPage() {
                       <td className="table-cell font-mono text-slate-400">{c.forwarded_to ? showPhone(c.forwarded_to) : '—'}</td>
                       <td className="table-cell text-right" title={formatDateTime(c.created_at)}>
                         {relativeTime(c.created_at)}
+                      </td>
+                      <td className="table-cell text-right">
+                        {lead?.rep ? (
+                          <div className="flex flex-col items-end gap-0.5">
+                            <NotifyRepButton incomingId={c.id} notified={!!c.rep_notified_at} />
+                            {c.rep_notified_at && (
+                              <span className="text-[11px] text-emerald-300" title={formatDateTime(c.rep_notified_at)}>
+                                Notified {relativeTime(c.rep_notified_at)}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-500">—</span>
+                        )}
                       </td>
                     </tr>
                   );

@@ -31,9 +31,9 @@ export interface CallLog {
   id: string;
   candidate_id: string | null;
   sales_rep_id: string | null;
-  /** Provider outbound call leg ID (SignalWire `call_id`) */
+  /** Provider outbound call leg ID (Twilio child-leg `CallSid`) */
   telnyx_call_control_id: string | null;
-  /** Provider conversation/session ID (SignalWire WebRTC `call_id`) */
+  /** Provider conversation/session ID (Twilio browser-leg `CallSid`) */
   telnyx_call_session_id: string | null;
   duration_seconds: number | null;
   call_status: string;
@@ -41,7 +41,7 @@ export interface CallLog {
   disposition: string | null;
   notes: string | null;
   recording_storage_path: string | null;
-  /** Provider recording ID (SignalWire `recording_id`) */
+  /** Provider recording ID (Twilio `RecordingSid`) */
   telnyx_recording_id: string | null;
   recording_requested_at: string | null;
   answered_at: string | null;

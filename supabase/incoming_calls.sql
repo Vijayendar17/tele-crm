@@ -1,4 +1,4 @@
--- ─── Incoming calls to the SignalWire number ─────────────────────────────
+-- ─── Incoming calls to the Twilio number ─────────────────────────────
 -- Run this once in the Supabase SQL editor (it is also part of schema.sql).
 create table if not exists public.incoming_calls (
   id                uuid primary key default gen_random_uuid(),
@@ -25,3 +25,6 @@ drop policy if exists "incoming_calls_admin_select" on public.incoming_calls;
 create policy "incoming_calls_admin_select" on public.incoming_calls
   for select to authenticated
   using (public.is_admin());
+
+-- When the lead's rep was emailed about this call (missed-call alert or manual button).
+alter table public.incoming_calls add column if not exists rep_notified_at timestamptz;

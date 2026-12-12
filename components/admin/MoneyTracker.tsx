@@ -563,7 +563,7 @@ export function MoneyTracker({
             title={entries.length === 0 ? 'No transactions logged yet' : 'No matching transactions'}
             description={
               entries.length === 0
-                ? 'Start recording revenue from placements/enrollments and operating expenses like payroll, commissions, and SignalWire telephony.'
+                ? 'Start recording revenue from placements/enrollments and operating expenses like payroll, commissions, and Twilio telephony.'
                 : 'Try adjusting the date period or clearing your search filters.'
             }
             action={
@@ -1085,7 +1085,7 @@ function TransactionModal({
             placeholder={
               type === 'revenue'
                 ? 'e.g. Enrollment fee — OPT candidate placement'
-                : 'e.g. SignalWire telephony credit / Monthly payroll'
+                : 'e.g. Twilio telephony credit / Monthly payroll'
             }
             value={title}
             onChange={(e) => setTitle(e.target.value)}

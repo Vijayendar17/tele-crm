@@ -1,6 +1,6 @@
 import { AlertTriangle } from 'lucide-react';
 import { requirePageRole } from '@/lib/auth';
-import { getSignalWireHealth } from '@/lib/signalwire';
+import { getTwilioHealth } from '@/lib/twilio';
 import { AppShell } from '@/components/shell/AppShell';
 
 export const dynamic = 'force-dynamic';
@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   // Defense in depth: middleware already gates /admin, but verify again server-side.
   const { profile } = await requirePageRole('admin');
-  const health = await getSignalWireHealth();
+  const health = await getTwilioHealth();
   return (
     <AppShell profile={profile}>
       {!health.ok && (

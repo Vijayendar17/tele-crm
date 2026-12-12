@@ -2,7 +2,7 @@
   "name": "telecrm",
   "version": "1.0.0",
   "private": true,
-  "description": "Syncra CRM — US Outbound Telecalling CRM (Next.js + Supabase + SignalWire WebRTC)",
+  "description": "Syncra CRM — US Outbound Telecalling CRM (Next.js + Supabase + Twilio Voice)",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -10,22 +10,25 @@
     "typecheck": "tsc --noEmit",
     "create-admin": "node scripts/create-admin.mjs",
     "set-password": "node scripts/set-password.mjs",
-    "setup-signalwire": "node scripts/setup-signalwire.mjs"
+    "setup-twilio": "node scripts/setup-twilio.mjs"
   },
   "dependencies": {
-    "@signalwire/js": "^4.0.0-rc.5",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
+    "@twilio/voice-sdk": "^2.19.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.86.0",
     "next": "^15.5.29",
+    "nodemailer": "^10.6.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1",
+    "twilio": "^6.4.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "autoprefixer": "^10.4.20",

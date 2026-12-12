@@ -954,6 +954,22 @@ function CallWrapUpModal({
   const [followUp, setFollowUp] = useState(toLocalInputValue(candidate?.follow_up_at ?? null));
   const [dnc, setDnc] = useState(Boolean(candidate?.do_not_call));
   const [saving, setSaving] = useState(false);
+  const [mailState, setMailState] = useState<'idle' | 'sending' | 'sent'>('idle');
+
+  async function sendIntro() {
+    if (!candidate) return;
+    setMailState('sending');
+    try {
+      const res = await fetch(`/api/leads/${candidate.id}/send-intro`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? 'Could not send the email');
+      setMailState('sent');
+      toast(`Company intro sent to ${data.to}`, 'success');
+    } catch (err) {
+      setMailState('idle');
+      toast(err instanceof Error ? err.message : 'Could not send the email', 'error');
+    }
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -1066,6 +1082,27 @@ function CallWrapUpModal({
           <input type="checkbox" checked={dnc} onChange={(e) => setDnc(e.target.checked)} className="accent-rose-400" />
           Mark as Do Not Call (blocks future dialing)
         </label>
+
+        {candidate && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border hairline bg-white/[0.02] px-3 py-2">
+            <div className="min-w-0 text-xs">
+              <p className="text-slate-200">Send company intro email</p>
+              <p className="truncate text-slate-500">
+                {candidate.email ? `To ${candidate.email}` : 'This lead has no email address'}
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={sendIntro}
+              loading={mailState === 'sending'}
+              disabled={!candidate.email || dnc || mailState === 'sent'}
+            >
+              <Mail className="h-3.5 w-3.5" /> {mailState === 'sent' ? 'Sent' : 'Send email'}
+            </Button>
+          </div>
+        )}
 
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="ghost" onClick={onClose}>

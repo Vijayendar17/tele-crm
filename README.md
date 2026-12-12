@@ -1,6 +1,6 @@
 # Syncra CRM — US Outbound Telecalling CRM
 
-Next.js 15 (App Router) · TypeScript · Tailwind · Supabase (Auth, Postgres RLS, private Storage) · SignalWire Browser SDK (`@signalwire/js`) + Call Fabric & SWML
+Next.js 15 (App Router) · TypeScript · Tailwind · Supabase (Auth, Postgres RLS, private Storage) · Twilio Voice JS SDK (`@twilio/voice-sdk`) + TwiML
 
 ## Quick start (Local)
 
@@ -15,24 +15,25 @@ npm run dev                  # http://localhost:3000
 3. Create the first admin: `npm run create-admin -- admin@company.com 'StrongP@ss1' "Admin Name"`
 4. (Recommended) Turn off public sign-ups: Auth → Providers → Email → disable "Allow new users to sign up".
 
-## 2. SignalWire Voice + WebRTC (`+12019089614`)
-1. Ensure a public HTTPS tunnel is running toward `http://localhost:3000` (e.g. `cloudflared tunnel --url http://localhost:3000`) and set `SIGNALWIRE_WEBHOOK_BASE_URL` in `.env.local`.
-2. Set `SIGNALWIRE_SPACE`, `SIGNALWIRE_PROJECT_ID`, `SIGNALWIRE_API_TOKEN`, `SIGNALWIRE_SIGNING_KEY`, and `SIGNALWIRE_FROM_NUMBER` in `.env.local`, then run:
+## 2. Twilio Voice + browser calling
+1. Run a public HTTPS tunnel to `http://localhost:3000` (e.g. `cloudflared tunnel --url http://localhost:3000`) and set `TWILIO_WEBHOOK_BASE_URL` in `.env.local`.
+2. Set `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_FROM_NUMBER` (a voice number you own in Twilio) and, ideally, `TWILIO_AUTH_TOKEN` (for webhook signature checks) in `.env.local`, then run:
    ```bash
-   npm run setup-signalwire
+   npm run setup-twilio
    ```
-   This automatically:
-   - Creates (or updates) the **Syncra CRM Voice** Call Fabric SWML Webhook pointing to:
-     - `<SIGNALWIRE_WEBHOOK_BASE_URL>/api/webhooks/signalwire/swml` (`POST`)
-   - Saves `SIGNALWIRE_SWML_RESOURCE_ID` and `SIGNALWIRE_SWML_ADDRESS` in `.env.local`.
-   - Links your US number (`SIGNALWIRE_FROM_NUMBER=+12019089614`) to the SWML Webhook for inbound callbacks.
+   This:
+   - Creates (or updates) the **Syncra CRM Voice** TwiML App with Voice URL `<TWILIO_WEBHOOK_BASE_URL>/api/webhooks/twilio/voice` (`POST`).
+   - Saves `TWILIO_TWIML_APP_SID` in `.env.local`.
+   - Points `TWILIO_FROM_NUMBER` at the same Voice URL for inbound calls.
+3. Trial accounts can only call verified numbers; upgrade the account to call leads.
 
 ### Call & Recording Flow
-1. The browser softphone calls `POST /api/signalwire/token`, which idempotently mints a per-rep SignalWire Call Fabric Subscriber Access Token (SAT) for `telecrm_<repId>`.
-2. When a rep clicks **Dial**, the browser creates a `call_logs` row and calls `client.dial(swmlAddress, { audio: true, video: false, userVariables: { call_log_id, candidate_id, sales_rep_id } })`.
-3. SignalWire calls `/api/webhooks/signalwire/swml`, which verifies `call_log_id` and rep ownership against Supabase, then returns SWML that starts a dual-channel stereo MP3 `record_call` action and bridges (`connect`) to the candidate's verified phone number from `SIGNALWIRE_FROM_NUMBER`.
-4. `/api/webhooks/signalwire/event` tracks the outbound PSTN leg (`ringing` → `answered` → `completed` / `busy` / `no-answer`) and updates `call_logs` + `candidates.last_called_at`.
-5. `/api/webhooks/signalwire/recording` downloads the MP3 from SignalWire using Project Basic Auth and stores it in the private `call-recordings` Supabase bucket (accessible exclusively to Admins via 60s signed URLs).
+1. The browser softphone calls `POST /api/twilio/token`, which mints a 1-hour Voice access token (identity `telecrm_<repId>`, outgoing grant for the TwiML App). The SDK refreshes it before expiry.
+2. When a rep clicks **Dial**, the browser creates a `call_logs` row and calls `device.connect({ params: { call_log_id, candidate_id, sales_rep_id } })`.
+3. Twilio requests `/api/webhooks/twilio/voice`, which checks the `call_log_id`, that the caller identity matches the log's rep, and do-not-call, then returns TwiML that `<Dial>`s the candidate from `TWILIO_FROM_NUMBER` with `answerOnBridge` and dual-channel recording.
+4. `/api/webhooks/twilio/status` tracks the candidate leg (`ringing` → `in-progress` → `completed` / `busy` / `no-answer`) and updates `call_logs` + `candidates.last_called_at`.
+5. `/api/webhooks/twilio/recording` downloads the MP3 with the API key and stores it in the private `call-recordings` Supabase bucket (Admins only, via 60s signed URLs).
+6. Inbound calls to `TWILIO_FROM_NUMBER` are logged in `incoming_calls` and forwarded to `TWILIO_INBOUND_FORWARD_NUMBER` if set; `/api/webhooks/twilio/incoming` tracks that leg and emails the lead's rep on a missed call.
 
 > ⚖️ Several US states require **all-party consent** before a call is recorded. Make sure your call script announces the recording.
 
