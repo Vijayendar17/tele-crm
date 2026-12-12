@@ -141,13 +141,14 @@ export function DialerWorkspace({
     }
   }, [call]);
 
-  // After each call: auto-advance New → Contacted, open wrap-up modal, refresh stats.
+  // After each call: auto-advance New → Contacted (answered calls only; unanswered
+  // leads stay New), open wrap-up modal, refresh stats.
   useEffect(
     () =>
       onCallEnded(async (e) => {
         setLockedLeadId(e.candidateId);
         const c = candidates.find((x) => x.id === e.candidateId);
-        if (c && c.status === 'New') {
+        if (c && c.status === 'New' && e.answered) {
           await safeUpdateCandidate(supabase, c.id, { status: 'Contacted' });
         }
         if (mode === 'leads') setSelectedId(e.candidateId);
@@ -949,7 +950,8 @@ function CallWrapUpModal({
   const [disposition, setDisposition] = useState<string>(event.answered ? 'Connected' : 'No Answer');
   const [callNotes, setCallNotes] = useState('');
   const [leadStatus, setLeadStatus] = useState<CandidateStatus>(
-    candidate?.status === 'New' ? 'Contacted' : (candidate?.status ?? 'Contacted'),
+    // Unanswered calls leave a New lead as New; answered ones default to Contacted.
+    candidate?.status === 'New' ? (event.answered ? 'Contacted' : 'New') : (candidate?.status ?? 'Contacted'),
   );
   const [followUp, setFollowUp] = useState(toLocalInputValue(candidate?.follow_up_at ?? null));
   const [dnc, setDnc] = useState(Boolean(candidate?.do_not_call));
