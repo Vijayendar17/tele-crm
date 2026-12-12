@@ -86,6 +86,8 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
 
   const callRef = useRef<ActiveCall | null>(null);
   const finalizedRef = useRef(false);
+  // Set while a dial is being started, so a double-click can't create two call logs.
+  const dialingRef = useRef(false);
   const localHangupRef = useRef(false);
   const listeners = useRef(new Set<(e: CallEndedEvent) => void>());
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -241,10 +243,12 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
         toast(error ?? 'Softphone is not connected yet', 'error');
         return;
       }
+      if (dialingRef.current) return;
       if (callRef.current && callRef.current.phase !== 'ended') {
         toast('Finish the current call first', 'error');
         return;
       }
+      dialingRef.current = true;
       try {
         const res = await fetch('/api/call-logs', {
           method: 'POST',
@@ -299,6 +303,8 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
         updateCall(null);
         activeTwCallRef.current = null;
         toast(e instanceof Error ? e.message : 'Call failed', 'error');
+      } finally {
+        dialingRef.current = false;
       }
     },
     [error, finalize, status, toast, updateCall, userId],
