@@ -35,6 +35,7 @@ const NAV = {
   sales: [
     { href: '/dialer', label: 'Dialer', icon: PhoneCall },
     { href: '/dialer/leads', label: 'My Leads', icon: ListChecks },
+    { href: '/dialer/recordings', label: 'My Recordings', icon: AudioLines },
   ],
 } as const;
 

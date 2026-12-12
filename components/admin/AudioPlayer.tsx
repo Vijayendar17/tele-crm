@@ -35,11 +35,14 @@ export function AudioPlayer({
   title,
   subtitle,
   onClose,
+  allowDownload = true,
 }: {
   callLogId: string;
   title: string;
   subtitle?: string;
   onClose: () => void;
+  /** Sales reps can only listen; the API refuses downloads for them. */
+  allowDownload?: boolean;
 }) {
   const toast = useToast();
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -171,13 +174,15 @@ export function AudioPlayer({
           >
             {speed}×
           </button>
-          <button
-            onClick={() => downloadRecording(callLogId).catch((e) => toast(e.message, 'error'))}
-            className="rounded-lg p-2 text-slate-400 hover:bg-white/5 hover:text-white"
-            aria-label="Download"
-          >
-            <Download className="h-4 w-4" />
-          </button>
+          {allowDownload && (
+            <button
+              onClick={() => downloadRecording(callLogId).catch((e) => toast(e.message, 'error'))}
+              className="rounded-lg p-2 text-slate-400 hover:bg-white/5 hover:text-white"
+              aria-label="Download"
+            >
+              <Download className="h-4 w-4" />
+            </button>
+          )}
         </div>
         <button onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-white/5 hover:text-white" aria-label="Close player">
           <X className="h-4 w-4" />
