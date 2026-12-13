@@ -58,6 +58,7 @@ export interface SafeCallLog {
   disposition: string | null;
   notes: string | null;
   created_at: string;
+  has_recording: boolean;
 }
 
 export interface RepPerformance {

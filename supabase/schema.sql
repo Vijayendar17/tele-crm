@@ -247,6 +247,7 @@ create policy "call_logs_sales_insert_own" on public.call_logs
 -- never returns recording columns.
 
 -- Sales-safe read access to their OWN call history WITHOUT recording columns.
+-- has_recording only says whether a recording exists; the storage path never leaves the DB.
 drop function if exists public.get_my_call_logs(uuid, int);
 create or replace function public.get_my_call_logs(p_candidate_id uuid default null, p_limit int default 50)
 returns table (
@@ -256,14 +257,16 @@ returns table (
   call_status text,
   disposition text,
   notes text,
-  created_at timestamptz
+  created_at timestamptz,
+  has_recording boolean
 )
 language sql
 stable
 security definer
 set search_path = public
 as $$
-  select l.id, l.candidate_id, l.duration_seconds, l.call_status, l.disposition, l.notes, l.created_at
+  select l.id, l.candidate_id, l.duration_seconds, l.call_status, l.disposition, l.notes, l.created_at,
+         l.recording_storage_path is not null as has_recording
   from public.call_logs l
   where l.sales_rep_id = auth.uid()
     and (p_candidate_id is null or l.candidate_id = p_candidate_id)

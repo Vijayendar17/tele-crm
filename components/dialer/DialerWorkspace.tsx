@@ -22,6 +22,7 @@ import {
   SkipForward,
   CheckCircle2,
   RotateCcw,
+  Play,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -39,6 +40,7 @@ import { Badge, CallStatusBadge, StatusBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
+import { AudioPlayer } from '@/components/admin/AudioPlayer';
 import { KpiCard } from '@/components/admin/overview/KpiCard';
 import { useSoftphone, type CallEndedEvent } from './SoftphoneProvider';
 import { ConnectionPill } from './Softphone';
@@ -648,9 +650,10 @@ function CandidateDetail({
   const [followUp, setFollowUp] = useState(toLocalInputValue(candidate.follow_up_at));
   const [saving, setSaving] = useState(false);
   const [history, setHistory] = useState<SafeCallLog[]>([]);
+  const [playingId, setPlayingId] = useState<string | null>(null);
 
   const loadHistory = useCallback(async () => {
-    // Sales-safe RPC: never returns recording columns.
+    // Sales-safe RPC: no recording paths, only a has_recording flag.
     const { data } = await supabase.rpc('get_my_call_logs', { p_candidate_id: candidate.id, p_limit: 20 });
     setHistory((data ?? []) as SafeCallLog[]);
   }, [supabase, candidate.id]);
@@ -914,8 +917,33 @@ function CandidateDetail({
                       <p className="text-xs text-slate-300">{formatDateTime(h.created_at, APP_TIMEZONE)}</p>
                       <p className="num text-[11px] text-slate-500">{formatDuration(h.duration_seconds)}</p>
                     </div>
-                    <CallStatusBadge status={h.call_status} />
+                    <div className="flex items-center gap-1.5">
+                      <CallStatusBadge status={h.call_status} />
+                      <button
+                        onClick={() => setPlayingId(playingId === h.id ? null : h.id)}
+                        disabled={!h.has_recording}
+                        className={cn(
+                          'rounded-lg p-1.5 text-slate-400 hover:bg-white/5 hover:text-neon-cyan disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400',
+                          playingId === h.id && 'text-neon-cyan',
+                        )}
+                        aria-label={h.has_recording ? 'Play call recording' : 'No recording for this call'}
+                        title={h.has_recording ? 'Listen to recording' : 'No recording for this call'}
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
+                  {playingId === h.id && (
+                    <div className="mt-2">
+                      <AudioPlayer
+                        key={h.id}
+                        callLogId={h.id}
+                        title="Recording"
+                        onClose={() => setPlayingId(null)}
+                        allowDownload={false}
+                      />
+                    </div>
+                  )}
                   {(h.disposition || h.notes) && (
                     <div className="mt-2 border-t border-white/[0.05] pt-1.5 text-xs">
                       {h.disposition && <span className="font-medium text-neon-cyan">{h.disposition}</span>}
