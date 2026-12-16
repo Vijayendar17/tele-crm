@@ -35,11 +35,14 @@ export function AudioPlayer({
   title,
   subtitle,
   onClose,
+  allowDownload = true,
 }: {
   callLogId: string;
   title: string;
   subtitle?: string;
   onClose: () => void;
+  /** Sales reps can only listen; the API refuses downloads for them. */
+  allowDownload?: boolean;
 }) {
   const toast = useToast();
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -136,7 +139,7 @@ export function AudioPlayer({
         </button>
 
         <div className="min-w-0 flex-1">
-          <div className="mb-2 flex items-baseline justify-between gap-3">
+          <div className="flex items-baseline justify-between gap-3">
             <p className="truncate text-sm text-slate-100">
               {title}
               {subtitle && <span className="ml-2 text-xs text-slate-500">{subtitle}</span>}
@@ -145,17 +148,6 @@ export function AudioPlayer({
               {formatDuration(time)} / {formatDuration(duration)}
             </span>
           </div>
-          <input
-            type="range"
-            className="seek w-full"
-            min={0}
-            max={duration || 0}
-            step={0.1}
-            value={time}
-            onChange={(e) => seek(Number(e.target.value))}
-            style={{ ['--progress' as string]: `${progress}%` }}
-            aria-label="Seek"
-          />
         </div>
 
         <div className="hidden items-center gap-1 sm:flex">
@@ -171,18 +163,32 @@ export function AudioPlayer({
           >
             {speed}×
           </button>
-          <button
-            onClick={() => downloadRecording(callLogId).catch((e) => toast(e.message, 'error'))}
-            className="rounded-lg p-2 text-slate-400 hover:bg-white/5 hover:text-white"
-            aria-label="Download"
-          >
-            <Download className="h-4 w-4" />
-          </button>
+          {allowDownload && (
+            <button
+              onClick={() => downloadRecording(callLogId).catch((e) => toast(e.message, 'error'))}
+              className="rounded-lg p-2 text-slate-400 hover:bg-white/5 hover:text-white"
+              aria-label="Download"
+            >
+              <Download className="h-4 w-4" />
+            </button>
+          )}
         </div>
         <button onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-white/5 hover:text-white" aria-label="Close player">
           <X className="h-4 w-4" />
         </button>
       </div>
+      <input
+        type="range"
+        className="seek mt-3 w-full cursor-pointer"
+        min={0}
+        max={duration || 0}
+        step={0.1}
+        value={time}
+        disabled={!duration}
+        onChange={(e) => seek(Number(e.target.value))}
+        style={{ ['--progress' as string]: `${progress}%` }}
+        aria-label="Seek"
+      />
     </div>
   );
 }

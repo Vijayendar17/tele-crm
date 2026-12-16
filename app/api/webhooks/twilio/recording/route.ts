@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { downloadSignalWireRecording, isSignalWireWebhookAuthorized } from '@/lib/signalwire';
+import { downloadTwilioRecording, isTwilioWebhookAuthorized, parseTwilioParams } from '@/lib/twilio';
 import { RECORDINGS_BUCKET } from '@/lib/constants';
 import { isUuid } from '@/lib/utils';
 import type { CallLog } from '@/lib/types';
@@ -10,62 +10,30 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 /**
- * POST /api/webhooks/signalwire/recording
- * Invoked asynchronously by SignalWire once `record_call` finishes:
- *   1. Downloads the dual-channel MP3 from SignalWire using Project Basic Auth
+ * POST /api/webhooks/twilio/recording?call_log_id=<uuid>
+ * Invoked by Twilio once the <Dial> recording is ready:
+ *   1. Downloads the dual-channel MP3 from Twilio using the API key
  *   2. Uploads into our PRIVATE Supabase Storage `call-recordings` bucket
  *   3. Stores `recording_storage_path` + `recording_id` on `call_logs` (visible ONLY to admins)
  */
 export async function POST(req: NextRequest) {
   const rawBody = await req.text();
-  if (!isSignalWireWebhookAuthorized(req.headers, req.nextUrl, rawBody)) {
+  const p = parseTwilioParams(rawBody);
+  if (!isTwilioWebhookAuthorized(req.headers, req.nextUrl, p)) {
     return NextResponse.json({ error: 'Invalid signature' }, { status: 401 });
   }
 
-  let payload: Record<string, any>;
-  try {
-    payload = rawBody ? JSON.parse(rawBody) : {};
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
-  }
-
-  const rec = (
-    payload.params && typeof payload.params === 'object' ? payload.params : payload
-  ) as Record<string, any>;
-
-  const rawState = rec.state ?? payload.state;
-  const state = typeof rawState === 'string' ? rawState.toLowerCase() : null;
-  if (state && state !== 'finished') {
+  const state = (p.RecordingStatus ?? '').toLowerCase();
+  if (state && state !== 'completed') {
     return NextResponse.json({ received: true, skipped: state });
   }
 
-  const recordingUrl: string | undefined =
-    typeof rec.url === 'string'
-      ? rec.url
-      : typeof rec.recording_url === 'string'
-        ? rec.recording_url
-        : typeof payload.url === 'string'
-          ? payload.url
-          : typeof payload.recording_url === 'string'
-            ? payload.recording_url
-            : undefined;
-  const recordingId: string | null =
-    typeof rec.recording_id === 'string'
-      ? rec.recording_id
-      : typeof payload.recording_id === 'string'
-        ? payload.recording_id
-        : null;
-  const callId: string | null =
-    typeof rec.call_id === 'string'
-      ? rec.call_id
-      : typeof payload.call_id === 'string'
-        ? payload.call_id
-        : null;
+  const recordingUrl = p.RecordingUrl;
+  const recordingId = p.RecordingSid || null;
+  const callSid = p.CallSid || null;
   const queryLogId = req.nextUrl.searchParams.get('call_log_id');
 
-  if (!recordingUrl) {
-    return NextResponse.json({ received: true, skipped: 'no recording url' });
-  }
+  if (!recordingUrl) return NextResponse.json({ received: true, skipped: 'no recording url' });
 
   const db = createAdminClient();
 
@@ -75,11 +43,11 @@ export async function POST(req: NextRequest) {
       const { data } = await db.from('call_logs').select('*').eq('id', queryLogId).maybeSingle();
       if (data) log = data as CallLog;
     }
-    if (!log && callId) {
+    if (!log && callSid && /^CA[0-9a-f]{32}$/i.test(callSid)) {
       const { data } = await db
         .from('call_logs')
         .select('*')
-        .or(`telnyx_call_session_id.eq.${callId},telnyx_call_control_id.eq.${callId}`)
+        .or(`telnyx_call_session_id.eq.${callSid},telnyx_call_control_id.eq.${callSid}`)
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle();
@@ -87,11 +55,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (!log) {
-      console.error('[signalwire-recording] no matching call_log found', {
-        callLogId: queryLogId,
-        callId,
-        recordingId,
-      });
+      console.error('[twilio-recording] no matching call_log found', { callLogId: queryLogId, callSid, recordingId });
       return NextResponse.json({ received: true });
     }
 
@@ -100,7 +64,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ received: true, duplicate: true });
     }
 
-    const audio = await downloadSignalWireRecording(recordingUrl);
+    const audio = await downloadTwilioRecording(recordingUrl);
 
     const created = new Date(log.created_at);
     const storagePath = `${created.getUTCFullYear()}/${String(created.getUTCMonth() + 1).padStart(2, '0')}/${log.id}.mp3`;
@@ -112,10 +76,8 @@ export async function POST(req: NextRequest) {
     });
     if (uploadError) throw uploadError;
 
-    const reportedDuration = Number(rec.duration ?? payload.duration);
-    const recordingSeconds = Number.isFinite(reportedDuration) && reportedDuration >= 0
-      ? Math.round(reportedDuration)
-      : null;
+    const reported = Number(p.RecordingDuration);
+    const recordingSeconds = Number.isFinite(reported) && reported >= 0 ? Math.round(reported) : null;
 
     const { error: updateError } = await db
       .from('call_logs')
@@ -123,16 +85,14 @@ export async function POST(req: NextRequest) {
         recording_storage_path: storagePath,
         telnyx_recording_id: recordingId,
         duration_seconds:
-          recordingSeconds !== null
-            ? Math.max(recordingSeconds, log.duration_seconds ?? 0)
-            : log.duration_seconds,
+          recordingSeconds !== null ? Math.max(recordingSeconds, log.duration_seconds ?? 0) : log.duration_seconds,
       })
       .eq('id', log.id);
     if (updateError) throw updateError;
 
     return NextResponse.json({ received: true });
   } catch (err) {
-    console.error('[signalwire-recording] failed', err);
+    console.error('[twilio-recording] failed', err);
     return NextResponse.json({ error: 'Recording ingestion failed' }, { status: 500 });
   }
 }

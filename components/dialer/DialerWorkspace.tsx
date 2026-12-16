@@ -22,6 +22,7 @@ import {
   SkipForward,
   CheckCircle2,
   RotateCcw,
+  Play,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -39,6 +40,7 @@ import { Badge, CallStatusBadge, StatusBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
+import { AudioPlayer } from '@/components/admin/AudioPlayer';
 import { KpiCard } from '@/components/admin/overview/KpiCard';
 import { useSoftphone, type CallEndedEvent } from './SoftphoneProvider';
 import { ConnectionPill } from './Softphone';
@@ -141,13 +143,14 @@ export function DialerWorkspace({
     }
   }, [call]);
 
-  // After each call: auto-advance New → Contacted, open wrap-up modal, refresh stats.
+  // After each call: auto-advance New → Contacted (answered calls only; unanswered
+  // leads stay New), open wrap-up modal, refresh stats.
   useEffect(
     () =>
       onCallEnded(async (e) => {
         setLockedLeadId(e.candidateId);
         const c = candidates.find((x) => x.id === e.candidateId);
-        if (c && c.status === 'New') {
+        if (c && c.status === 'New' && e.answered) {
           await safeUpdateCandidate(supabase, c.id, { status: 'Contacted' });
         }
         if (mode === 'leads') setSelectedId(e.candidateId);
@@ -647,9 +650,10 @@ function CandidateDetail({
   const [followUp, setFollowUp] = useState(toLocalInputValue(candidate.follow_up_at));
   const [saving, setSaving] = useState(false);
   const [history, setHistory] = useState<SafeCallLog[]>([]);
+  const [playingId, setPlayingId] = useState<string | null>(null);
 
   const loadHistory = useCallback(async () => {
-    // Sales-safe RPC: never returns recording columns.
+    // Sales-safe RPC: no recording paths, only a has_recording flag.
     const { data } = await supabase.rpc('get_my_call_logs', { p_candidate_id: candidate.id, p_limit: 20 });
     setHistory((data ?? []) as SafeCallLog[]);
   }, [supabase, candidate.id]);
@@ -913,8 +917,33 @@ function CandidateDetail({
                       <p className="text-xs text-slate-300">{formatDateTime(h.created_at, APP_TIMEZONE)}</p>
                       <p className="num text-[11px] text-slate-500">{formatDuration(h.duration_seconds)}</p>
                     </div>
-                    <CallStatusBadge status={h.call_status} />
+                    <div className="flex items-center gap-1.5">
+                      <CallStatusBadge status={h.call_status} />
+                      <button
+                        onClick={() => setPlayingId(playingId === h.id ? null : h.id)}
+                        disabled={!h.has_recording}
+                        className={cn(
+                          'rounded-lg p-1.5 text-slate-400 hover:bg-white/5 hover:text-neon-cyan disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400',
+                          playingId === h.id && 'text-neon-cyan',
+                        )}
+                        aria-label={h.has_recording ? 'Play call recording' : 'No recording for this call'}
+                        title={h.has_recording ? 'Listen to recording' : 'No recording for this call'}
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
+                  {playingId === h.id && (
+                    <div className="mt-2">
+                      <AudioPlayer
+                        key={h.id}
+                        callLogId={h.id}
+                        title="Recording"
+                        onClose={() => setPlayingId(null)}
+                        allowDownload={false}
+                      />
+                    </div>
+                  )}
                   {(h.disposition || h.notes) && (
                     <div className="mt-2 border-t border-white/[0.05] pt-1.5 text-xs">
                       {h.disposition && <span className="font-medium text-neon-cyan">{h.disposition}</span>}
@@ -949,11 +978,28 @@ function CallWrapUpModal({
   const [disposition, setDisposition] = useState<string>(event.answered ? 'Connected' : 'No Answer');
   const [callNotes, setCallNotes] = useState('');
   const [leadStatus, setLeadStatus] = useState<CandidateStatus>(
-    candidate?.status === 'New' ? 'Contacted' : (candidate?.status ?? 'Contacted'),
+    // Unanswered calls leave a New lead as New; answered ones default to Contacted.
+    candidate?.status === 'New' ? (event.answered ? 'Contacted' : 'New') : (candidate?.status ?? 'Contacted'),
   );
   const [followUp, setFollowUp] = useState(toLocalInputValue(candidate?.follow_up_at ?? null));
   const [dnc, setDnc] = useState(Boolean(candidate?.do_not_call));
   const [saving, setSaving] = useState(false);
+  const [mailState, setMailState] = useState<'idle' | 'sending' | 'sent'>('idle');
+
+  async function sendIntro() {
+    if (!candidate) return;
+    setMailState('sending');
+    try {
+      const res = await fetch(`/api/leads/${candidate.id}/send-intro`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? 'Could not send the email');
+      setMailState('sent');
+      toast(`Company intro sent to ${data.to}`, 'success');
+    } catch (err) {
+      setMailState('idle');
+      toast(err instanceof Error ? err.message : 'Could not send the email', 'error');
+    }
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -1066,6 +1112,27 @@ function CallWrapUpModal({
           <input type="checkbox" checked={dnc} onChange={(e) => setDnc(e.target.checked)} className="accent-rose-400" />
           Mark as Do Not Call (blocks future dialing)
         </label>
+
+        {candidate && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border hairline bg-white/[0.02] px-3 py-2">
+            <div className="min-w-0 text-xs">
+              <p className="text-slate-200">Send company intro email</p>
+              <p className="truncate text-slate-500">
+                {candidate.email ? `To ${candidate.email}` : 'This lead has no email address'}
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={sendIntro}
+              loading={mailState === 'sending'}
+              disabled={!candidate.email || dnc || mailState === 'sent'}
+            >
+              <Mail className="h-3.5 w-3.5" /> {mailState === 'sent' ? 'Sent' : 'Send email'}
+            </Button>
+          </div>
+        )}
 
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="ghost" onClick={onClose}>

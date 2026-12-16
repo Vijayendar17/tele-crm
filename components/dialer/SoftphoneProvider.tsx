@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { Call, CredentialProvider, SignalWire } from '@signalwire/js';
+import type { Call, Device } from '@twilio/voice-sdk';
 import { useToast } from '@/components/ui/Toast';
 
 export interface DialTarget {
@@ -80,16 +80,14 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
   const [error, setError] = useState<string | null>(null);
   const [call, setCall] = useState<ActiveCall | null>(null);
 
-  const clientRef = useRef<SignalWire | null>(null);
-  const swmlAddressRef = useRef<string | null>(null);
-  const activeSwCallRef = useRef<Call | null>(null);
-  const callSubsRef = useRef<Array<{ unsubscribe: () => void }>>([]);
-  const clientSubsRef = useRef<Array<{ unsubscribe: () => void }>>([]);
-  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const deviceRef = useRef<Device | null>(null);
+  const activeTwCallRef = useRef<Call | null>(null);
   const connectSeqRef = useRef(0);
 
   const callRef = useRef<ActiveCall | null>(null);
   const finalizedRef = useRef(false);
+  // Set while a dial is being started, so a double-click can't create two call logs.
+  const dialingRef = useRef(false);
   const localHangupRef = useRef(false);
   const listeners = useRef(new Set<(e: CallEndedEvent) => void>());
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -99,31 +97,6 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
   const updateCall = useCallback((patch: Partial<ActiveCall> | null) => {
     callRef.current = patch === null ? null : ({ ...(callRef.current as ActiveCall), ...patch } as ActiveCall);
     setCall(callRef.current);
-  }, []);
-
-  const clearCallSubscriptions = useCallback(() => {
-    for (const sub of callSubsRef.current) {
-      try {
-        sub.unsubscribe();
-      } catch {
-        /* ignore */
-      }
-    }
-    callSubsRef.current = [];
-    if (remoteAudioRef.current) {
-      remoteAudioRef.current.srcObject = null;
-    }
-  }, []);
-
-  const clearClientSubscriptions = useCallback(() => {
-    for (const sub of clientSubsRef.current) {
-      try {
-        sub.unsubscribe();
-      } catch {
-        /* ignore */
-      }
-    }
-    clientSubsRef.current = [];
   }, []);
 
   const finalize = useCallback(
@@ -138,9 +111,8 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
 
       patchLog(current.logId, { call_status: finalStatus, duration_seconds: durationSeconds });
       updateCall({ phase: 'ended', endedReason: finalStatus });
-      activeSwCallRef.current = null;
+      activeTwCallRef.current = null;
       localHangupRef.current = false;
-      clearCallSubscriptions();
 
       const evt: CallEndedEvent = {
         candidateId: current.candidate.id,
@@ -154,18 +126,14 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
         if (callRef.current?.logId === current.logId) updateCall(null);
       }, 2500);
     },
-    [clearCallSubscriptions, updateCall],
+    [updateCall],
   );
 
   const fetchToken = useCallback(async () => {
-    const res = await fetch('/api/signalwire/token', { method: 'POST' });
+    const res = await fetch('/api/twilio/token', { method: 'POST' });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error ?? 'Could not get SignalWire calling session');
-    swmlAddressRef.current = data.swmlAddress;
-    return {
-      token: data.token as string,
-      ...(data.refreshToken ? { refresh_token: data.refreshToken as string } : {}),
-    };
+    if (!res.ok) throw new Error(data.error ?? 'Could not get Twilio calling session');
+    return { token: data.token as string, codecPreferences: (data.codecPreferences ?? ['opus', 'pcmu']) as string[] };
   }, []);
 
   const connect = useCallback(async () => {
@@ -175,68 +143,45 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
     setError(null);
 
     try {
-      const { SignalWire: SignalWireClient } = await import('@signalwire/js');
+      const { Device: TwilioDevice } = await import('@twilio/voice-sdk');
       if (unmounted.current || seq !== connectSeqRef.current) return;
 
-      clearClientSubscriptions();
-      const prevClient = clientRef.current;
-      clientRef.current = null;
-      if (prevClient) {
-        try {
-          await prevClient.disconnect();
-          prevClient.destroy();
-        } catch {
-          /* ignore stale client */
-        }
+      const prev = deviceRef.current;
+      deviceRef.current = null;
+      try {
+        prev?.destroy();
+      } catch {
+        /* ignore stale device */
       }
+
+      const { token, codecPreferences } = await fetchToken();
       if (unmounted.current || seq !== connectSeqRef.current) return;
 
-      const initialCreds = await fetchToken();
-      if (unmounted.current || seq !== connectSeqRef.current) return;
+      // Outbound-only dialer: the device is never registered for incoming calls.
+      const device = new TwilioDevice(token, {
+        codecPreferences: codecPreferences as Call.Codec[],
+        closeProtection: true,
+        logLevel: 'warn',
+      });
+      deviceRef.current = device;
 
-      let usedInitial = false;
-      const credentialProvider: CredentialProvider = {
-        authenticate: async () => {
-          if (!usedInitial) {
-            usedInitial = true;
-            return initialCreds;
-          }
-          return fetchToken();
-        },
-        refresh: fetchToken,
-      };
+      device.on('tokenWillExpire', () => {
+        fetchToken()
+          .then(({ token: next }) => device.updateToken(next))
+          .catch((e) => console.error('[softphone] token refresh failed', e));
+      });
+      device.on('error', (err: { message?: string }) => {
+        if (unmounted.current || seq !== connectSeqRef.current) return;
+        console.error('[softphone] Twilio error:', err);
+        // A device error during a live call is surfaced on the call itself; keep the session.
+        if (activeTwCallRef.current) return;
+        setError(err?.message || 'Twilio session error');
+        setStatus('error');
+        scheduleReconnect();
+      });
 
-      // `new SignalWireClient(...)` automatically runs `init()` -> `connect()`.
-      // Passing `skipRegister: true` avoids inbound subscriber registration (outbound-only dialer).
-      const client = new SignalWireClient(credentialProvider, { skipRegister: true });
-      clientRef.current = client;
-
-      let wasReady = false;
-
-      clientSubsRef.current.push(
-        client.ready$.subscribe((isReady) => {
-          if (unmounted.current || seq !== connectSeqRef.current) return;
-          if (isReady) {
-            wasReady = true;
-            attempts.current = 0;
-            setError(null);
-            setStatus('ready');
-          }
-        }),
-        client.isConnected$.subscribe((connected) => {
-          if (unmounted.current || seq !== connectSeqRef.current) return;
-          if (!connected && wasReady && !activeSwCallRef.current) {
-            setStatus('reconnecting');
-          }
-        }),
-        client.errors$.subscribe((err) => {
-          if (unmounted.current || seq !== connectSeqRef.current) return;
-          console.error('[softphone] SignalWire error:', err);
-          setError(err?.message || 'SignalWire session disconnected');
-          setStatus('error');
-          scheduleReconnect();
-        }),
-      );
+      attempts.current = 0;
+      setStatus('ready');
     } catch (e) {
       if (unmounted.current || seq !== connectSeqRef.current) return;
       setError(e instanceof Error ? e.message : 'Connection failed');
@@ -244,7 +189,7 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
       scheduleReconnect();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clearClientSubscriptions, fetchToken]);
+  }, [fetchToken]);
 
   const scheduleReconnect = useCallback(() => {
     if (reconnectTimer.current || unmounted.current) return;
@@ -252,14 +197,14 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
     attempts.current += 1;
     reconnectTimer.current = setTimeout(() => {
       reconnectTimer.current = null;
-      if (!activeSwCallRef.current) connect();
+      if (!activeTwCallRef.current) connect();
     }, delay);
   }, [connect]);
 
   useEffect(() => {
     unmounted.current = false;
     // Defer initial connect by a tick so React Strict Mode mount->unmount->remount
-    // doesn't open and immediately abort a SignalWire WebSocket mid-auth.
+    // doesn't open and immediately abort a Twilio connection mid-auth.
     const initTimer = setTimeout(() => {
       if (!unmounted.current) connect();
     }, 0);
@@ -268,14 +213,11 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
       connectSeqRef.current += 1;
       clearTimeout(initTimer);
       if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
-      clearCallSubscriptions();
-      clearClientSubscriptions();
-      const client = clientRef.current;
-      clientRef.current = null;
+      const device = deviceRef.current;
+      deviceRef.current = null;
       try {
-        activeSwCallRef.current?.hangup().catch(() => undefined);
-        client?.disconnect().catch(() => undefined);
-        client?.destroy();
+        activeTwCallRef.current?.disconnect();
+        device?.destroy();
       } catch {
         /* ignore */
       }
@@ -296,16 +238,17 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
 
   const dial = useCallback(
     async (candidate: DialTarget) => {
-      const client = clientRef.current;
-      const swmlAddress = swmlAddressRef.current;
-      if (!client || status !== 'ready' || !swmlAddress) {
+      const device = deviceRef.current;
+      if (!device || status !== 'ready') {
         toast(error ?? 'Softphone is not connected yet', 'error');
         return;
       }
+      if (dialingRef.current) return;
       if (callRef.current && callRef.current.phase !== 'ended') {
         toast('Finish the current call first', 'error');
         return;
       }
+      dialingRef.current = true;
       try {
         const res = await fetch('/api/call-logs', {
           method: 'POST',
@@ -318,8 +261,7 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
 
         finalizedRef.current = false;
         localHangupRef.current = false;
-        activeSwCallRef.current = null;
-        clearCallSubscriptions();
+        activeTwCallRef.current = null;
 
         updateCall({
           logId,
@@ -331,119 +273,77 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
           endedReason: undefined,
         });
 
-        const swCall = await client.dial(swmlAddress, {
-          audio: true,
-          video: false,
-          userVariables: {
-            call_log_id: logId,
-            candidate_id: candidate.id,
-            sales_rep_id: userId,
-          },
+        const twCall = await device.connect({
+          params: { call_log_id: logId, candidate_id: candidate.id, sales_rep_id: userId },
         });
-        activeSwCallRef.current = swCall;
+        activeTwCallRef.current = twCall;
 
-        callSubsRef.current.push(
-          swCall.remoteStream$.subscribe((stream) => {
-            if (stream && remoteAudioRef.current) {
-              remoteAudioRef.current.srcObject = stream;
-              remoteAudioRef.current.play().catch(() => undefined);
-            }
-          }),
-          swCall.status$.subscribe((swStatus) => {
-            const current = callRef.current;
-            if (!current || current.phase === 'ended') return;
-
-            switch (swStatus) {
-              case 'new':
-              case 'trying':
-              case 'connecting':
-                updateCall({ phase: 'dialing' });
-                break;
-              case 'ringing':
-                if (current.phase !== 'ringing') patchLog(current.logId, { call_status: 'ringing' });
-                updateCall({ phase: 'ringing' });
-                break;
-              case 'connected':
-                if (current.answeredAt === null) {
-                  patchLog(current.logId, {
-                    call_status: 'answered',
-                    answered: true,
-                    ...(swCall.id ? { telnyx_call_control_id: swCall.id } : {}),
-                  });
-                  updateCall({ phase: 'active', answeredAt: Date.now() });
-                } else if (current.phase !== 'held') {
-                  updateCall({ phase: 'active' });
-                }
-                break;
-              case 'failed':
-                finalize('FAILED');
-                break;
-              case 'disconnected':
-              case 'destroyed':
-                finalize('COMPLETED');
-                break;
-            }
-          }),
-        );
+        // With answerOnBridge, 'ringing' = candidate's phone ringing, 'accept' = candidate answered.
+        twCall.on('ringing', () => {
+          const current = callRef.current;
+          if (!current || current.phase === 'ended') return;
+          if (current.phase !== 'ringing') patchLog(current.logId, { call_status: 'ringing' });
+          updateCall({ phase: 'ringing' });
+        });
+        twCall.on('accept', () => {
+          const current = callRef.current;
+          if (!current || current.phase === 'ended' || current.answeredAt !== null) return;
+          // Call SIDs are linked server-side by the voice and status webhooks.
+          patchLog(current.logId, { call_status: 'answered', answered: true });
+          updateCall({ phase: 'active', answeredAt: Date.now() });
+        });
+        twCall.on('disconnect', () => finalize('COMPLETED'));
+        twCall.on('cancel', () => finalize('CANCELED'));
+        twCall.on('reject', () => finalize('REJECTED'));
+        twCall.on('error', (err: { message?: string }) => {
+          console.error('[softphone] call error:', err);
+          if (callRef.current?.answeredAt === null) finalize('FAILED');
+        });
       } catch (e) {
         updateCall(null);
-        activeSwCallRef.current = null;
-        clearCallSubscriptions();
+        activeTwCallRef.current = null;
         toast(e instanceof Error ? e.message : 'Call failed', 'error');
+      } finally {
+        dialingRef.current = false;
       }
     },
-    [clearCallSubscriptions, error, finalize, status, toast, updateCall, userId],
+    [error, finalize, status, toast, updateCall, userId],
   );
 
   const hangup = useCallback(() => {
-    const swCall = activeSwCallRef.current;
+    const twCall = activeTwCallRef.current;
     localHangupRef.current = true;
-    if (swCall) {
-      swCall.hangup().catch(() => finalize('LOCAL_HANGUP'));
+    if (twCall) {
+      twCall.disconnect();
+      // 'disconnect' normally fires; make sure the UI never gets stuck.
+      setTimeout(() => finalize('LOCAL_HANGUP'), 1500);
     } else if (callRef.current) {
       finalize('LOCAL_HANGUP');
     }
   }, [finalize]);
 
   const toggleMute = useCallback(() => {
-    const swCall = activeSwCallRef.current;
+    const twCall = activeTwCallRef.current;
     const current = callRef.current;
-    if (!swCall || !current) return;
+    if (!twCall || !current) return;
     const nextMuted = !current.muted;
+    // While held the mic stays muted; the mute flag applies again on resume.
+    if (current.phase !== 'held') twCall.mute(nextMuted);
+    updateCall({ muted: nextMuted });
+  }, [updateCall]);
 
-    const applyMute = async () => {
-      if (swCall.self) {
-        if (nextMuted) await swCall.self.mute();
-        else await swCall.self.unmute();
-      } else if (swCall.localStream) {
-        swCall.localStream.getAudioTracks().forEach((track) => {
-          track.enabled = !nextMuted;
-        });
-      }
-    };
-
-    applyMute()
-      .then(() => updateCall({ muted: nextMuted }))
-      .catch(() => toast('Mute failed', 'error'));
-  }, [toast, updateCall]);
-
+  // Twilio's browser SDK has no native hold: hold mutes the rep's microphone.
   const toggleHold = useCallback(async () => {
-    const swCall = activeSwCallRef.current;
+    const twCall = activeTwCallRef.current;
     const current = callRef.current;
-    if (!swCall || !current) return;
-    try {
-      await swCall.toggleHold();
-      updateCall({ phase: current.phase === 'held' ? 'active' : 'held' });
-    } catch {
-      toast('Hold failed', 'error');
-    }
-  }, [toast, updateCall]);
+    if (!twCall || !current) return;
+    const holding = current.phase !== 'held';
+    twCall.mute(holding || current.muted);
+    updateCall({ phase: holding ? 'held' : 'active' });
+  }, [updateCall]);
 
   const sendDigit = useCallback((d: string) => {
-    const swCall = activeSwCallRef.current;
-    if (swCall) {
-      swCall.sendDigits(d).catch(() => undefined);
-    }
+    activeTwCallRef.current?.sendDigits(d);
   }, []);
 
   const onCallEnded = useCallback((cb: (e: CallEndedEvent) => void) => {
@@ -465,7 +365,6 @@ export function SoftphoneProvider({ userId, children }: { userId: string; childr
 
   return (
     <SoftphoneContext.Provider value={value}>
-      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
       {children}
     </SoftphoneContext.Provider>
   );

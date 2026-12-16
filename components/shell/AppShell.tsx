@@ -10,7 +10,9 @@ import {
   ListChecks,
   AudioLines,
   Wallet,
+  KanbanSquare,
   PhoneCall,
+  PhoneIncoming,
   LogOut,
   Menu,
   X,
@@ -25,14 +27,18 @@ const NAV = {
   admin: [
     { href: '/admin', label: 'Overview', icon: LayoutDashboard },
     { href: '/admin/leads', label: 'Leads', icon: ListChecks },
+    { href: '/admin/pipeline', label: 'Pipeline', icon: KanbanSquare },
     { href: '/admin/upload', label: 'Bulk Upload', icon: Upload },
     { href: '/admin/reps', label: 'Sales Reps', icon: Users },
     { href: '/admin/recordings', label: 'Call Audit', icon: AudioLines },
+    { href: '/admin/incoming', label: 'Incoming', icon: PhoneIncoming },
     { href: '/admin/money-tracker', label: 'Money Tracker', icon: Wallet },
   ],
   sales: [
     { href: '/dialer', label: 'Dialer', icon: PhoneCall },
     { href: '/dialer/leads', label: 'My Leads', icon: ListChecks },
+    { href: '/dialer/pipeline', label: 'Pipeline', icon: KanbanSquare },
+    { href: '/dialer/recordings', label: 'My Recordings', icon: AudioLines },
   ],
 } as const;
 

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { UserPlus, KeyRound, Power, Users } from 'lucide-react';
+import { UserPlus, KeyRound, Power, Users, Pencil } from 'lucide-react';
 import type { RepPerformance } from '@/lib/types';
 import { formatTalkTime, initials } from '@/lib/utils';
 import { Card, CardHeader, EmptyState } from '@/components/ui/Card';
@@ -26,6 +26,8 @@ export function RepsManager({ initialReps, currentUserId }: { initialReps: RepPe
   const [resetFor, setResetFor] = useState<RepPerformance | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [editFor, setEditFor] = useState<RepPerformance | null>(null);
+  const [editForm, setEditForm] = useState({ full_name: '', email: '' });
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -57,6 +59,11 @@ export function RepsManager({ initialReps, currentUserId }: { initialReps: RepPe
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
+      if (res.status === 401) {
+        toast('Your session has ended. Please sign in again.', 'error');
+        router.push('/login?next=/admin/reps');
+        return false;
+      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       toast(msg, 'success');
@@ -143,6 +150,9 @@ export function RepsManager({ initialReps, currentUserId }: { initialReps: RepPe
                     <td className="table-cell text-right font-mono">{formatTalkTime(r.talk_seconds)}</td>
                     <td className="table-cell">
                       <div className="flex justify-end gap-1">
+                        <Button size="sm" variant="ghost" onClick={() => { setEditFor(r); setEditForm({ full_name: r.full_name ?? '', email: r.email ?? '' }); }}>
+                          <Pencil className="h-3.5 w-3.5" /> Edit
+                        </Button>
                         <Button size="sm" variant="ghost" onClick={() => { setResetFor(r); setNewPassword(genPassword()); }}>
                           <KeyRound className="h-3.5 w-3.5" /> Reset
                         </Button>
@@ -167,6 +177,34 @@ export function RepsManager({ initialReps, currentUserId }: { initialReps: RepPe
           </div>
         )}
       </Card>
+
+      <Modal open={!!editFor} onClose={() => setEditFor(null)} title={`Edit profile · ${editFor?.full_name ?? ''}`}>
+        <form
+          className="space-y-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!editFor) return;
+            const body: Record<string, string> = {};
+            if (editForm.full_name.trim() !== (editFor.full_name ?? '')) body.full_name = editForm.full_name;
+            if (editForm.email.trim().toLowerCase() !== (editFor.email ?? '').toLowerCase()) body.email = editForm.email;
+            if (!Object.keys(body).length) return setEditFor(null);
+            if (await patch(editFor.rep_id, body, 'Profile updated')) setEditFor(null);
+          }}
+        >
+          <div>
+            <label className="label">Full name</label>
+            <input required maxLength={120} className="field" value={editForm.full_name} onChange={(e) => setEditForm({ ...editForm, full_name: e.target.value })} />
+          </div>
+          <div>
+            <label className="label">Email (used to sign in)</label>
+            <input required type="email" className="field" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => setEditFor(null)}>Cancel</Button>
+            <Button type="submit" variant="primary" loading={busyId === editFor?.rep_id}>Save changes</Button>
+          </div>
+        </form>
+      </Modal>
 
       <Modal open={!!resetFor} onClose={() => setResetFor(null)} title={`Reset password · ${resetFor?.full_name ?? ''}`}>
         <label className="label">New password</label>
