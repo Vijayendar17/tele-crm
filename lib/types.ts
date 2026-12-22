@@ -15,7 +15,8 @@ export interface Candidate {
   id: string;
   full_name: string;
   phone_number: string;
-  email: string | null;
+  /** Not loaded for sales reps: they never see lead email addresses. */
+  email?: string | null;
   visa_status: string | null;
   status: CandidateStatus;
   notes: string | null;

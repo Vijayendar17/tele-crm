@@ -1,4 +1,5 @@
 import 'server-only';
+import { LOGO_PNG_BASE64 } from './email-logo';
 import nodemailer, { type Transporter } from 'nodemailer';
 
 /**
@@ -36,6 +37,10 @@ export async function sendEmail(opts: { to: string; subject: string; text: strin
     subject: opts.subject,
     text: opts.text,
     html: opts.html,
+    // Inline logo for templates that reference cid:syncra-logo (no hosting needed).
+    attachments: opts.html.includes('cid:syncra-logo')
+      ? [{ filename: 'logo.png', content: Buffer.from(LOGO_PNG_BASE64, 'base64'), cid: 'syncra-logo', contentDisposition: 'inline' as const }]
+      : [],
   });
 }
 

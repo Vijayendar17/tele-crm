@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 export default async function SalesPipelinePage() {
   // RLS limits sales reps to the leads assigned to them.
   const { supabase } = await requirePageRole('sales');
-  const { rows, failed } = await loadPipelineLeads(supabase);
+  const { rows, failed } = await loadPipelineLeads(supabase, { includeEmail: false });
 
   return (
     <>

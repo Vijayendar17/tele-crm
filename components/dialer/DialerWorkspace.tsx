@@ -38,6 +38,7 @@ import { cn, formatDateTime, formatDuration, formatTalkTime, relativeTime, initi
 import { Card, EmptyState } from '@/components/ui/Card';
 import { Badge, CallStatusBadge, StatusBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { IntroEmailActions } from '@/components/dialer/IntroEmail';
 import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
 import { AudioPlayer } from '@/components/admin/AudioPlayer';
@@ -61,22 +62,26 @@ function isDueFollowUp(c: Candidate): boolean {
   return new Date(c.follow_up_at).getTime() <= Date.now();
 }
 
+/** Everything a rep may load about a lead: deliberately no `email`, reps send mail without seeing the address. */
+const REP_COLUMNS =
+  'id, full_name, phone_number, visa_status, status, notes, assigned_to, follow_up_at, do_not_call, last_called_at, created_at, updated_at';
+
 /** Schema-resilient candidate update (falls back cleanly if follow_up_at / do_not_call are not migrated yet). */
 async function safeUpdateCandidate(
   supabase: SupabaseClient,
   id: string,
   patch: Partial<Pick<Candidate, 'status' | 'notes' | 'follow_up_at' | 'do_not_call'>>,
 ): Promise<{ data: Candidate | null; error: { message: string } | null }> {
-  let res = await supabase.from('candidates').update(patch).eq('id', id).select('*').single();
+  let res = await supabase.from('candidates').update(patch).eq('id', id).select(REP_COLUMNS).single();
   if (res.error?.code === 'PGRST204') {
     const fallbackPatch: Record<string, unknown> = {};
     if (patch.status !== undefined) fallbackPatch.status = patch.status;
     if (patch.notes !== undefined) fallbackPatch.notes = patch.notes;
     if (Object.keys(fallbackPatch).length === 0) {
-      const current = await supabase.from('candidates').select('*').eq('id', id).single();
+      const current = await supabase.from('candidates').select(REP_COLUMNS).eq('id', id).single();
       return { data: (current.data as Candidate | null) ?? null, error: null };
     }
-    res = await supabase.from('candidates').update(fallbackPatch).eq('id', id).select('*').single();
+    res = await supabase.from('candidates').update(fallbackPatch).eq('id', id).select(REP_COLUMNS).single();
   }
   return { data: (res.data as Candidate | null) ?? null, error: res.error };
 }
@@ -114,11 +119,18 @@ export function DialerWorkspace({
   const [statusFilter, setStatusFilter] = useState<CandidateStatus | 'all' | 'due'>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
+  // Deep link from the Callbacks page: /dialer/leads?lead=<id>
+  useEffect(() => {
+    if (mode !== 'leads') return;
+    const id = new URLSearchParams(window.location.search).get('lead');
+    if (id) setSelectedId(id);
+  }, [mode]);
+
   const loadCandidates = useCallback(async () => {
     // RLS guarantees only candidates assigned to this rep are returned.
     const { data, error } = await supabase
       .from('candidates')
-      .select('*')
+      .select(REP_COLUMNS)
       .order('created_at', { ascending: true })
       .limit(2000);
     if (error) toast(error.message, 'error');
@@ -232,7 +244,6 @@ export function DialerWorkspace({
         (c) =>
           !q ||
           c.full_name.toLowerCase().includes(q) ||
-          (c.email ?? '').toLowerCase().includes(q) ||
           (digits.length >= 3 && c.phone_number.includes(digits)),
       )
       .sort(
@@ -490,7 +501,7 @@ export function DialerWorkspace({
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search name, email, or skills…"
+                  placeholder="Search name or phone…"
                   className="field pl-9"
                 />
               </div>
@@ -761,7 +772,8 @@ function CandidateDetail({
 
         <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-xs text-slate-400">
           <span className="flex items-center gap-1.5">
-            <Mail className="h-3.5 w-3.5 text-slate-600" /> {candidate.email ?? 'No email'}
+            <Mail className="h-3.5 w-3.5 text-slate-600" />
+            <IntroEmailActions leadId={candidate.id} disabled={candidate.do_not_call} />
           </span>
           <span className="flex items-center gap-1.5">
             <BadgeCheck className="h-3.5 w-3.5 text-slate-600" />{' '}
@@ -984,22 +996,6 @@ function CallWrapUpModal({
   const [followUp, setFollowUp] = useState(toLocalInputValue(candidate?.follow_up_at ?? null));
   const [dnc, setDnc] = useState(Boolean(candidate?.do_not_call));
   const [saving, setSaving] = useState(false);
-  const [mailState, setMailState] = useState<'idle' | 'sending' | 'sent'>('idle');
-
-  async function sendIntro() {
-    if (!candidate) return;
-    setMailState('sending');
-    try {
-      const res = await fetch(`/api/leads/${candidate.id}/send-intro`, { method: 'POST' });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error ?? 'Could not send the email');
-      setMailState('sent');
-      toast(`Company intro sent to ${data.to}`, 'success');
-    } catch (err) {
-      setMailState('idle');
-      toast(err instanceof Error ? err.message : 'Could not send the email', 'error');
-    }
-  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -1116,21 +1112,10 @@ function CallWrapUpModal({
         {candidate && (
           <div className="flex items-center justify-between gap-3 rounded-xl border hairline bg-white/[0.02] px-3 py-2">
             <div className="min-w-0 text-xs">
-              <p className="text-slate-200">Send company intro email</p>
-              <p className="truncate text-slate-500">
-                {candidate.email ? `To ${candidate.email}` : 'This lead has no email address'}
-              </p>
+              <p className="text-slate-200">Email the lead</p>
+              <p className="truncate text-slate-500">Designed company email, or edit the wording first</p>
             </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={sendIntro}
-              loading={mailState === 'sending'}
-              disabled={!candidate.email || dnc || mailState === 'sent'}
-            >
-              <Mail className="h-3.5 w-3.5" /> {mailState === 'sent' ? 'Sent' : 'Send email'}
-            </Button>
+            <IntroEmailActions leadId={candidate.id} disabled={dnc} />
           </div>
         )}
 

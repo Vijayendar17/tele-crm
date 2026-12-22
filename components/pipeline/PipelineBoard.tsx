@@ -72,7 +72,7 @@ export function PipelineBoard({
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
           <input
             className="field pl-9"
-            placeholder="Name, email or phone…"
+            placeholder={reps ? "Name, email or phone…" : "Name or phone…"}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
