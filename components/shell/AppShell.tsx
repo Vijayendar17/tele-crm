@@ -12,6 +12,7 @@ import {
   Wallet,
   KanbanSquare,
   CalendarClock,
+  MessageCircleQuestion,
   PhoneCall,
   PhoneIncoming,
   LogOut,
@@ -34,6 +35,7 @@ const NAV = {
     { href: '/admin/recordings', label: 'Call Audit', icon: AudioLines },
     { href: '/admin/incoming', label: 'Incoming', icon: PhoneIncoming },
     { href: '/admin/money-tracker', label: 'Money Tracker', icon: Wallet },
+    { href: '/admin/faqs', label: 'Common Questions', icon: MessageCircleQuestion },
   ],
   sales: [
     { href: '/dialer', label: 'Dialer', icon: PhoneCall },
@@ -41,6 +43,7 @@ const NAV = {
     { href: '/dialer/pipeline', label: 'Pipeline', icon: KanbanSquare },
     { href: '/dialer/callbacks', label: 'Callbacks', icon: CalendarClock },
     { href: '/dialer/recordings', label: 'My Recordings', icon: AudioLines },
+    { href: '/dialer/faqs', label: 'Common Questions', icon: MessageCircleQuestion },
   ],
 } as const;
 

@@ -773,7 +773,7 @@ function CandidateDetail({
         <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-xs text-slate-400">
           <span className="flex items-center gap-1.5">
             <Mail className="h-3.5 w-3.5 text-slate-600" />
-            <IntroEmailActions leadId={candidate.id} disabled={candidate.do_not_call} />
+            <IntroEmailActions key={candidate.id} leadId={candidate.id} disabled={candidate.do_not_call} />
           </span>
           <span className="flex items-center gap-1.5">
             <BadgeCheck className="h-3.5 w-3.5 text-slate-600" />{' '}
@@ -1115,7 +1115,7 @@ function CallWrapUpModal({
               <p className="text-slate-200">Email the lead</p>
               <p className="truncate text-slate-500">Designed company email, or edit the wording first</p>
             </div>
-            <IntroEmailActions leadId={candidate.id} disabled={dnc} />
+            <IntroEmailActions key={candidate.id} leadId={candidate.id} disabled={dnc} />
           </div>
         )}
 
