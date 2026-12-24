@@ -11,6 +11,7 @@ import {
   AudioLines,
   Wallet,
   KanbanSquare,
+  CalendarClock,
   PhoneCall,
   PhoneIncoming,
   LogOut,
@@ -38,6 +39,7 @@ const NAV = {
     { href: '/dialer', label: 'Dialer', icon: PhoneCall },
     { href: '/dialer/leads', label: 'My Leads', icon: ListChecks },
     { href: '/dialer/pipeline', label: 'Pipeline', icon: KanbanSquare },
+    { href: '/dialer/callbacks', label: 'Callbacks', icon: CalendarClock },
     { href: '/dialer/recordings', label: 'My Recordings', icon: AudioLines },
   ],
 } as const;
