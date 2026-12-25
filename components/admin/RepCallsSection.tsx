@@ -100,7 +100,7 @@ export function LastCallRecordingCard({
               </div>
 
               {lastRecordedCall.notes && (
-                <p className="line-clamp-2 pt-0.5 text-xs text-slate-400">{lastRecordedCall.notes}</p>
+                <p className="whitespace-pre-wrap break-words pt-0.5 text-xs text-slate-400">{lastRecordedCall.notes}</p>
               )}
             </div>
 

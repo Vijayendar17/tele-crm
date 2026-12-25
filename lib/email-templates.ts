@@ -2,31 +2,77 @@ import 'server-only';
 import { escapeHtml } from './email';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// EDIT THIS: the company intro reps send to a lead after a call.
+// EDIT THIS: the default email reps send to a lead. It is kept plain and personal
+// so mail apps are less likely to file it under Promotions.
 // {{lead}} = lead's first name, {{rep}} = rep's name, {{company}} = COMPANY_NAME.
 // ─────────────────────────────────────────────────────────────────────────────
-const INTRO_SUBJECT = 'Great speaking with you, {{lead}} — about {{company}}';
+const INTRO_SUBJECT = 'Your job search, {{lead}}';
 const INTRO_BODY = `Hi {{lead}},
 
-Thank you for taking the time to speak with me today.
+I'm reaching out from {{company}} Talent Solutions. We help US tech professionals with job applications and interview coaching, with a real recruiter handling your search.
 
-{{company}} helps candidates like you find the right job opportunities in the US. We work with you on your profile, connect you with employers that match your skills and visa status, and support you through every step of the process.
+Would you like a free profile review? Just reply to this email.
 
-If you have any questions, just reply to this email and I'll get back to you.
-
-Best regards,
+Thanks,
 {{rep}}
-{{company}}`;
+{{company}} Talent Solutions`;
 
 function fill(t: string, vars: Record<string, string>) {
   return t.replace(/\{\{(\w+)\}\}/g, (_, k: string) => vars[k] ?? '');
 }
 
+// Simple formatting reps can type: **bold**, *italic*, "- " bullets, [text](https://…).
+const LINKS = /\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s()]+)\)|(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)*])/g;
+
+function emphasis(t: string) {
+  return t.replace(/\*\*(\S(?:.*?\S)?)\*\*/g, '<strong>$1</strong>').replace(/\*(\S(?:.*?\S)?)\*/g, '<em>$1</em>');
+}
+
+/** One line of rep text as safe HTML. Everything is escaped; only the formatting above becomes tags. */
+function inline(raw: string, linkColor = '#2563eb') {
+  const links: string[] = [];
+  const held = raw.replace(/\u0000/g, '').replace(LINKS, (_m, label?: string, href?: string, bare?: string) => {
+    const url = escapeHtml(href ?? bare ?? '');
+    links.push(`<a href="${url}" style="color:${linkColor}">${label ? emphasis(escapeHtml(label)) : url}</a>`);
+    return `\u0000${links.length - 1}\u0000`;
+  });
+  return emphasis(escapeHtml(held)).replace(/\u0000(\d+)\u0000/g, (_m, i: string) => links[Number(i)]);
+}
+
 function toHtml(text: string) {
-  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#1f2937">${escapeHtml(text)
-    .split(/\n{2,}/)
-    .map((p) => `<p style="margin:0 0 14px">${p.replace(/\n/g, '<br>')}</p>`)
-    .join('')}</div>`;
+  const out: string[] = [];
+  for (const block of text.replace(/\r\n/g, '\n').split(/\n{2,}/)) {
+    let lines: string[] = [];
+    let items: string[] = [];
+    const flush = () => {
+      if (lines.length) out.push(`<p style="margin:0 0 14px">${lines.join('<br>')}</p>`);
+      if (items.length) out.push(`<ul style="margin:0 0 14px;padding-left:22px">${items.map((i) => `<li>${i}</li>`).join('')}</ul>`);
+      lines = [];
+      items = [];
+    };
+    for (const line of block.split('\n')) {
+      const bullet = line.match(/^\s*[-•]\s+(.*)$/);
+      if (bullet ? lines.length : items.length) flush();
+      if (bullet) items.push(inline(bullet[1]));
+      else lines.push(inline(line));
+    }
+    flush();
+  }
+  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#1f2937">${out.join('')}</div>`;
+}
+
+/** The same text for mail apps that do not show HTML. Links are left untouched. */
+function toText(text: string) {
+  const links: string[] = [];
+  return text
+    .replace(/\u0000/g, '')
+    .replace(LINKS, (_m, label?: string, href?: string, bare?: string) => {
+      links.push(label ? `${label} (${href})` : (bare ?? ''));
+      return `\u0000${links.length - 1}\u0000`;
+    })
+    .replace(/\*\*(\S(?:.*?\S)?)\*\*/g, '$1')
+    .replace(/\*(\S(?:.*?\S)?)\*/g, '$1')
+    .replace(/\u0000(\d+)\u0000/g, (_m, i: string) => links[Number(i)]);
 }
 
 export function companyName() {
@@ -70,8 +116,8 @@ function compareRow(label: string, cells: boolean[]) {
   return `<tr><td style="${F}padding:10px 4px;border-top:1px solid ${BRAND.line};font-size:12px;color:${BRAND.muted}">${label}</td>${cells.map(mark).join('')}</tr>`;
 }
 
-/** The default company email: designed, identical for every lead. */
-function brandedHtml(first: string, rep: string, company: string) {
+/** The designed company email. The headline, intro and button wording are editable. */
+function brandedHtml(d: DesignDraft, rep: string, company: string) {
   const th = (t: string, hi = false) =>
     `<th style="${F}padding:8px 4px;font-size:11px;font-weight:normal;color:${hi ? BRAND.accent : BRAND.muted}">${t}</th>`;
   const report = [
@@ -93,10 +139,10 @@ function brandedHtml(first: string, rep: string, company: string) {
   <img src="cid:syncra-logo" alt="" width="48" height="32" style="display:inline-block;vertical-align:middle;border:0;margin-right:8px"><span style="${F}font-size:14px;color:${BRAND.text};vertical-align:middle">${escapeHtml(company)} Talent Solutions</span>
   <div style="height:14px"></div>
   <div style="${F}display:inline-block;border:1px solid ${BRAND.accent};color:${BRAND.accent};font-size:10px;letter-spacing:1.5px;padding:5px 14px;border-radius:99px;margin-bottom:18px">FOR US TECH PROFESSIONALS</div>
-  <h1 style="${F}margin:0;font-size:30px;line-height:1.2;color:${BRAND.text};font-weight:normal">We apply. We coach.</h1>
-  <h1 style="${F}margin:0 0 14px;font-size:30px;line-height:1.2;color:${BRAND.accent};font-weight:normal">You walk in prepared.</h1>
-  <p style="${F}margin:0 0 22px;font-size:14px;line-height:1.6;color:#c3ccd5">Hi ${escapeHtml(first)}, a real recruiter runs your job search, from the first application to the final round. You just show up ready.</p>
-  ${cta('Get my free profile review', SITE_URL)}
+  <h1 style="${F}margin:0;font-size:30px;line-height:1.2;color:${BRAND.text};font-weight:normal">${escapeHtml(d.headline)}</h1>
+  <h1 style="${F}margin:0 0 14px;font-size:30px;line-height:1.2;color:${BRAND.accent};font-weight:normal">${escapeHtml(d.highlight)}</h1>
+  <p style="${F}margin:0 0 22px;font-size:14px;line-height:1.6;color:#c3ccd5">${d.intro.split('\n').map((l) => inline(l, BRAND.accent)).join('<br>')}</p>
+  ${cta(escapeHtml(d.button), SITE_URL)}
   <p style="${F}margin:14px 0 0;font-size:11px;color:${BRAND.muted}">Free · No commitment · Talk to a recruiter, not a bot</p>
 </td></tr>
 <tr><td style="padding:8px 24px 28px;background:#1b1e22">
@@ -154,36 +200,60 @@ function brandedHtml(first: string, rep: string, company: string) {
 </table></td></tr></table></body></html>`;
 }
 
-const DEFAULT_SUBJECT = 'Stop applying into the void, {{lead}}';
+export type EmailKind = 'plain' | 'design';
+export type PlainDraft = { subject: string; body: string };
+export type DesignDraft = { subject: string; headline: string; highlight: string; intro: string; button: string };
 
-/** The default email every lead gets: branded design. Also returns a plain-text fallback. */
-export function introEmail(leadName: string, repName: string) {
-  const company = companyName();
-  const first = firstName(leadName);
-  const vars = { lead: first, rep: repName, company };
-  const text = `Hi ${first},
+export const DEFAULT_PLAIN: PlainDraft = { subject: INTRO_SUBJECT, body: INTRO_BODY };
+export const DEFAULT_DESIGN: DesignDraft = {
+  subject: 'Stop applying into the void, {{lead}}',
+  headline: 'We apply. We coach.',
+  highlight: 'You walk in prepared.',
+  intro: 'Hi {{lead}}, a real recruiter runs your job search, from the first application to the final round. You just show up ready.',
+  button: 'Get my free profile review',
+};
 
-We apply. We coach. You walk in prepared.
+/** Validates wording sent by the browser or read from the database. Null if a field is missing. */
+function clean<T extends Record<string, string>>(input: unknown, shape: T): T | null {
+  if (!input || typeof input !== 'object') return null;
+  const out: Record<string, string> = {};
+  for (const key of Object.keys(shape)) {
+    const value = (input as Record<string, unknown>)[key];
+    const max = key === 'body' || key === 'intro' ? 10000 : 200;
+    if (typeof value !== 'string' || !value.trim()) return null;
+    out[key] = value.trim().slice(0, max);
+  }
+  return out as T;
+}
 
-A real recruiter runs your job search, from the first application to the final round. You just show up ready.
+export const cleanPlain = (input: unknown) => clean<PlainDraft>(input, DEFAULT_PLAIN);
+export const cleanDesign = (input: unknown) => clean<DesignDraft>(input, DEFAULT_DESIGN);
+
+function varsFor(leadName: string, repName: string) {
+  return { lead: firstName(leadName), rep: repName, company: companyName() };
+}
+
+/** Plain, personal-looking email. {{lead}}, {{rep}} and {{company}} are filled in here. */
+export function plainEmail(draft: PlainDraft, leadName: string, repName: string) {
+  const vars = varsFor(leadName, repName);
+  const body = fill(draft.body, vars);
+  return { subject: fill(draft.subject, vars), text: toText(body), html: toHtml(body) };
+}
+
+/** Designed email, with a plain-text fallback. */
+export function designedEmail(draft: DesignDraft, leadName: string, repName: string) {
+  const vars = varsFor(leadName, repName);
+  const d = Object.fromEntries(Object.entries(draft).map(([k, v]) => [k, fill(v, vars)])) as DesignDraft;
+  const text = `${d.headline} ${d.highlight}
+
+${toText(d.intro)}
 
 Reply "REVIEW" to this email, or chat with a recruiter on WhatsApp: ${WHATSAPP}
 ${SITE_URL}
 
 ${repName}
-${company} Talent Solutions`;
-  return { subject: fill(DEFAULT_SUBJECT, vars), text, html: brandedHtml(first, repName, company) };
-}
-
-/** Editable starting point for reps who want to change the wording (sent as a simple personal email). */
-export function editableIntroDraft(leadName: string, repName: string) {
-  const vars = { lead: firstName(leadName), rep: repName, company: companyName() };
-  return { subject: fill(INTRO_SUBJECT, vars), body: fill(INTRO_BODY, vars) };
-}
-
-/** A rep-edited email: their own text in the simple personal layout. */
-export function customEmail(subject: string, body: string) {
-  return { subject, text: body, html: toHtml(body) };
+${vars.company} Talent Solutions`;
+  return { subject: d.subject, text, html: brandedHtml(d, repName, vars.company) };
 }
 
 export function incomingCallRepEmail(opts: {

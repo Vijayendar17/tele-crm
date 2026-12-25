@@ -163,10 +163,10 @@ export function RecordingsTable({ reps, initialRep = '' }: { reps: Rep[]; initia
                   <td className="table-cell">
                     <CallStatusBadge status={r.call_status} />
                   </td>
-                  <td className="table-cell max-w-[240px]">
+                  <td className="table-cell min-w-[240px] max-w-[360px]">
                     {r.disposition && <p className="text-xs font-medium text-neon-cyan">{r.disposition}</p>}
                     {r.notes ? (
-                      <p className="truncate text-xs text-slate-400" title={r.notes}>{r.notes}</p>
+                      <p className="whitespace-pre-wrap break-words text-xs text-slate-400">{r.notes}</p>
                     ) : !r.disposition ? (
                       <span className="text-xs text-slate-600">—</span>
                     ) : null}

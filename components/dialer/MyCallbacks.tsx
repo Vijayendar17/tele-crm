@@ -70,7 +70,7 @@ export function MyCallbacks({ rows, loadFailed }: { rows: CallbackLead[]; loadFa
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm text-slate-100">{l.full_name}</p>
                       <p className="font-mono text-xs text-slate-500">{formatUSPhone(l.phone_number)}</p>
-                      {l.notes && <p className="mt-0.5 truncate text-xs text-slate-500">{l.notes}</p>}
+                      {l.notes && <p className="mt-0.5 whitespace-pre-wrap break-words text-xs text-slate-500">{l.notes}</p>}
                     </div>
                     <p className="hidden items-center gap-1 text-xs text-slate-400 sm:flex">
                       <CalendarClock className="h-3.5 w-3.5" /> {formatDateTime(l.follow_up_at, APP_TIMEZONE)}
